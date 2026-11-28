@@ -6,7 +6,9 @@ import { api } from "../../api";
 
 type Cell = { booked_min: number; capacity_min: number; pct: number | null };
 type Day = { date: string; weekday: number; resources: number; appointments: number; total: Cell; morning: Cell; afternoon: Cell };
-const heat = (p: number) => `hsl(${Math.round(150 - 135 * (p / 100))} 65% ${Math.round(90 - p * 0.12)}%)`; // verde (libre) → salmón (saturado)
+const heat = (p: number) => p >= 90
+    ? { background: "rgba(183,96,68,0.85)", color: "#FDFCFB" }                                  // saturado: terracota
+    : { background: `rgba(101,102,70,${(0.08 + 0.52 * (p / 90)).toFixed(2)})`, color: p >= 50 ? "#FDFCFB" : "#4A4A44" }; // libre → oliva
 const ROWS: { key: "total" | "morning" | "afternoon"; label: string }[] = [
     { key: "total", label: "Día" }, { key: "morning", label: "Mañana" }, { key: "afternoon", label: "Tarde" }];
 
@@ -41,17 +43,17 @@ export default function WeekHeat() {
                                 return c.pct === null
                                     ? <span key={d.date + r.key} className="flex h-14 items-center justify-center rounded-ctl bg-gray-500/10 text-gray-400" title="Sin capacidad (cerrado o sin personal)">—</span>
                                     : (
-                                        <span key={d.date + r.key} className="flex h-14 flex-col items-center justify-center rounded-ctl text-slate-800" style={{ background: heat(c.pct) }}
+                                        <span key={d.date + r.key} className="flex h-14 flex-col items-center justify-center rounded-ctl" style={heat(c.pct)}
                                             title={`${c.booked_min} de ${c.capacity_min} min ocupados`}>
                                             <span className="text-base font-semibold">{c.pct}%</span>
-                                            {r.key === "total" && <span className="mt-1 h-1.5 w-3/4 rounded bg-white/70"><span className="block h-full rounded bg-slate-700/60" style={{ width: `${c.pct}%` }} /></span>}
+                                            {r.key === "total" && <span className="mt-1 h-1.5 w-3/4 rounded bg-canvas/60"><span className="block h-full rounded bg-canvas" style={{ width: `${c.pct}%` }} /></span>}
                                         </span>);
                             })}
                         </div>))}
                 </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="flex items-center gap-2">Libre <span className="h-2 w-28 rounded" style={{ background: `linear-gradient(to right, ${heat(0)}, ${heat(50)}, ${heat(100)})` }} /> Saturado</span>
+                <span className="flex items-center gap-2">Libre <span className="h-2 w-28 rounded" style={{ background: "linear-gradient(to right, rgba(101,102,70,0.08), rgba(101,102,70,0.6) 70%, rgba(183,96,68,0.85))" }} /> Saturado (≥ 90 %)</span>
                 {free && <span>Más espacio libre: <b className="capitalize text-olive">{format(parseISO(free.d.date), "EEEE", { locale: es })} {free.k === "morning" ? "por la mañana" : "por la tarde"}</b> ({free.pct}% ocupado)</span>}
             </div>
         </div>

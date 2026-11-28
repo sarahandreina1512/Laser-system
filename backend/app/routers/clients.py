@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app import models as m, schemas
@@ -25,8 +25,8 @@ async def _dup_check(s, national_id: str, exclude_id: int | None = None):
 
 
 @router.get("")
-async def search(q: str = "", s: AsyncSession = Depends(get_session)):
-    stmt = select(m.Client).order_by(m.Client.full_name).limit(25)
+async def search(q: str = "", limit: int = Query(25, ge=1, le=500), s: AsyncSession = Depends(get_session)):
+    stmt = select(m.Client).order_by(m.Client.full_name).limit(limit)
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(m.Client.national_id.ilike(like), m.Client.full_name.ilike(like)))

@@ -56,3 +56,22 @@ def test_client_conflict():
     b = [Booked(at(9), at(10), 1, 1, client_id=7)]
     assert client_has_conflict(b, 7, at(9, 30), at(10, 30))
     assert not client_has_conflict(b, 7, at(10), at(11))
+
+
+def test_distributes_workers_and_cubicles_across_the_day():
+    """2 citas -> 2 trabajadoras y 2 cubículos distintos; con 3 citas y 2 recursos, la 3ª puede repetir."""
+    booked = []
+    for h in (9, 10, 11):
+        s = next(x for x in run(booked) if x.start_at == at(h))
+        booked.append(Booked(s.start_at, s.end_at, s.cubicle_id, s.worker_id))
+    assert booked[0].worker_id != booked[1].worker_id and booked[0].cubicle_id != booked[1].cubicle_id
+    assert booked[2].worker_id == booked[0].worker_id and booked[2].cubicle_id == booked[0].cubicle_id
+
+
+def test_least_loaded_wins_over_order_and_ignores_cancelled():
+    heavy = [Booked(at(9), at(10), 1, 1), Booked(at(10), at(11), 1, 1)]   # trabajadora 1 y cubículo 1 con 2 citas
+    s = next(x for x in run(heavy) if x.start_at == at(12))
+    assert (s.worker_id, s.cubicle_id) == (2, 2)
+    cancelled = [Booked(at(9), at(10), 1, 1, status="Cancelada")] * 2   # no cuentan como carga
+    s = next(x for x in run(cancelled) if x.start_at == at(12))
+    assert (s.worker_id, s.cubicle_id) == (1, 1)

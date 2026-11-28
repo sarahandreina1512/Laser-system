@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { CheckCircle2, UserX } from "lucide-react";
 import { useState } from "react";
 import { api, apiError, type Appt } from "../api";
+import { NoShowModal } from "../components/ApptFlows";
 import { bs, useAppts, useNames, usd } from "../data";
 import { useAuth, useToast } from "../store";
 import { Banner, Button, Card, EmptyState, Modal, StatusBadge, inputCls } from "../ui";
@@ -14,8 +15,6 @@ const TABS: { id: Tab; label: string; match: (a: Appt) => boolean }[] = [
   { id: "done", label: "Atendidas", match: (a) => a.status === "Atendida" },
   { id: "no", label: "No asistió", match: (a) => a.status === "No asistió" || a.status === "Reagendada" },
 ];
-const PHASES = [["inicial", "Inicial (cada 21 días)"], ["mantenimiento_1", "Mantenimiento 1 (2 meses)"],
-["mantenimiento_2", "Mantenimiento 2 (6 meses)"], ["mantenimiento_3", "Mantenimiento 3 (anual)"]];
 
 export default function DayManagement() {
   const today = format(new Date(), "yyyy-MM-dd");
@@ -83,50 +82,6 @@ export function AttendModal({ a, onClose }: { a: Appt; onClose: () => void }) {
         <p className="text-xs">Conversión Bs.: <span className="font-semibold text-olive">{total > 0 ? bs(total) : "—"}</span></p>
         <label className="block"><span className="mb-1 block text-xs">Observaciones</span>
           <textarea className={inputCls} rows={3} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
-      </div>
-    </Modal>
-  );
-}
-
-export function NoShowModal({ a, onClose }: { a: Appt; onClose: () => void }) {
-  const qc = useQueryClient(), toast = useToast((t) => t.show);
-  const [phase, setPhase] = useState(a.phase ?? "inicial"), [session, setSession] = useState(a.session_number ?? 1);
-  const [pickedDate, setPickedDate] = useState<string | null>(null), [slot, setSlot] = useState<string | null>(null), [err, setErr] = useState("");
-
-  const sg = useQuery({
-    queryKey: ["suggest", a.id, phase, session], enabled: session >= 1,
-    queryFn: async () => (await api.get<{ suggested_date: string; phase: string; session_number: number }>(`/appointments/${a.id}/next-suggestion`, { params: { phase, session_number: session } })).data
-  });
-  const date = pickedDate ?? sg.data?.suggested_date;
-  const av = useQuery({
-    queryKey: ["av", date, a.duration_min], enabled: !!date,
-    queryFn: async () => (await api.get<{ slots: { start_at: string }[]; nearby_dates: string[] }>("/appointments/availability", { params: { date, duration: a.duration_min } })).data
-  });
-
-  const create = useMutation({
-    mutationFn: () => api.post(`/appointments/${a.id}/no-show`, { phase: sg.data!.phase, session_number: sg.data!.session_number, new_start_at: slot }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["appts"] }); toast("ok", "Cita enlazada creada"); onClose(); },
-    onError: (e) => setErr(apiError(e).message),
-  });
-  const chip = (on: boolean, label: string, onClick: () => void) => (
-    <button key={label} onClick={onClick} className={`rounded-full border px-3 py-1 text-xs ${on ? "border-olive bg-olive text-bone" : "border-beige bg-bone text-olive"}`}>{label}</button>);
-
-  return (
-    <Modal title="No asistió" onClose={onClose} footer={<><Button variant="text" onClick={onClose}>Cancelar</Button>
-      <Button variant="primary" disabled={!slot || !sg.data || create.isPending} onClick={() => create.mutate()}>Crear cita enlazada</Button></>}>
-      <div className="space-y-3">
-        {err && <Banner text={err} />}
-        <p className="rounded-ctl bg-bone p-3 text-xs">La cita original se conserva en el historial y se crea una nueva cita enlazada.</p>
-        <label className="block"><span className="mb-1 block text-xs">Fase</span>
-          <select className={inputCls} value={phase} onChange={(e) => { setPhase(e.target.value); setPickedDate(null); setSlot(null); }}>
-            {PHASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-        <label className="block"><span className="mb-1 block text-xs">Número de sesión (de esta cita)</span>
-          <input className={inputCls} type="number" min={1} value={session} onChange={(e) => { setSession(Math.max(1, Number(e.target.value))); setPickedDate(null); setSlot(null); }} /></label>
-        {sg.data && <p className="text-xs">Próxima fecha sugerida: <span className="font-semibold text-olive">{format(parseISO(sg.data.suggested_date), "EEEE d 'de' MMMM", { locale: es })}</span> (sesión {sg.data.session_number})</p>}
-        {av.data && (av.data.slots.length > 0
-          ? <div className="flex flex-wrap gap-2">{av.data.slots.map((s) => chip(slot === s.start_at, format(parseISO(s.start_at), "HH:mm"), () => setSlot(s.start_at)))}</div>
-          : <div><p className="mb-2 text-xs">No hay huecos ese día. Fechas cercanas:</p>
-            <div className="flex flex-wrap gap-2">{av.data.nearby_dates.map((d) => chip(false, format(parseISO(d), "EEE d MMM", { locale: es }), () => { setPickedDate(d); setSlot(null); }))}</div></div>)}
       </div>
     </Modal>
   );

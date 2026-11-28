@@ -12,8 +12,10 @@ type Rate = { date: string; rate: number; source: string; stale: boolean };
 
 function useSave(invalidate: string[]) {
   const qc = useQueryClient(), toast = useToast((t) => t.show);
-  return { ok: () => { invalidate.forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast("ok", "Cambio registrado"); },
-    fail: (e: unknown) => toast("error", apiError(e).message) };
+  return {
+    ok: () => { invalidate.forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast("ok", "Cambio registrado"); },
+    fail: (e: unknown) => toast("error", apiError(e).message)
+  };
 }
 
 const Section = ({ title, icon, action, children }: { title: string; icon: ReactNode; action?: ReactNode; children: ReactNode }) => (
@@ -45,27 +47,29 @@ function Hours() {
 }
 
 function Bcv() {
-  const rate = useQuery({ queryKey: ["bcv-admin"], queryFn: async () => { try { return (await api.get<Rate>("/bcv/current")).data; } catch { return null; } } });
-  const [v, setV] = useState("");
-  const s = useSave(["bcv-admin", "bcv"]);
-  const save = useMutation({ mutationFn: () => api.post("/bcv/manual", { rate: Number(v) }), onSuccess: () => { s.ok(); setV(""); }, onError: s.fail });
+  const rate = useQuery({
+    queryKey: ["bcv-admin"], queryFn: async () => {
+      try { return (await api.get<Rate>("/bcv/current")).data; } catch { return null; }
+    }
+  });
   return (
     <Section title="Tasa BCV" icon={<DollarSign {...ic} />}>
-      {rate.data ? <p>Tasa vigente: <span className="font-semibold text-olive">{bs(rate.data.rate)}</span> · {format(parseISO(rate.data.date), "dd/MM/yyyy")} · {rate.data.source === "manual" ? "manual" : "API"}
-        {rate.data.stale && <span className="text-terracotta"> (desactualizada)</span>}</p>
+      {rate.data
+        ? <p>Tasa del día: <span className="font-semibold text-olive">{bs(rate.data.rate)}</span> · {format(parseISO(rate.data.date), "dd/MM/yyyy")} · {rate.data.source === "manual" ? "manual" : "API"}
+          {rate.data.stale && <span className="text-terracotta"> (desactualizada)</span>}</p>
         : rate.isFetched && <Banner text="No hay tasa cargada. Las citas no pueden crearse sin ella." />}
-      <div className="mt-3 flex gap-2">
-        <input type="number" min="0" step="0.0001" className={inputCls} placeholder="Carga manual (Bs. por USD)" value={v} onChange={(e) => setV(e.target.value)} />
-        <Button variant="ghost" disabled={!(Number(v) > 0) || save.isPending} onClick={() => save.mutate()}>Guardar tasa</Button>
-      </div>
     </Section>);
 }
 
 function ZoneModal({ z, onClose }: { z?: Zone; onClose: () => void }) {
   const [f, setF] = useState({ name: z?.name ?? "", base_duration_min: String(z?.base_duration_min ?? 30), base_price_usd: String(z?.base_price_usd ?? ""), active: z?.active ?? true });
   const s = useSave(["zones-all", "zones", "combos-all"]);
-  const save = useMutation({ mutationFn: () => { const b = { ...f, base_duration_min: Number(f.base_duration_min), base_price_usd: Number(f.base_price_usd) };
-    return z ? api.put(`/zones/${z.id}`, b) : api.post("/zones", b); }, onSuccess: () => { s.ok(); onClose(); }, onError: s.fail });
+  const save = useMutation({
+    mutationFn: () => {
+      const b = { ...f, base_duration_min: Number(f.base_duration_min), base_price_usd: Number(f.base_price_usd) };
+      return z ? api.put(`/zones/${z.id}`, b) : api.post("/zones", b);
+    }, onSuccess: () => { s.ok(); onClose(); }, onError: s.fail
+  });
   const ok = f.name.trim() && Number(f.base_duration_min) > 0 && f.base_price_usd !== "" && Number(f.base_price_usd) >= 0;
   return (
     <Modal title={z ? "Editar zona" : "Nueva zona"} onClose={onClose} footer={<><Button variant="text" onClick={onClose}>Cancelar</Button>
@@ -85,8 +89,10 @@ function Zones() {
   const zs = useQuery({ queryKey: ["zones-all"], queryFn: async () => (await api.get<Zone[]>("/zones", { params: { include_inactive: true } })).data });
   const [edit, setEdit] = useState<Zone | "new" | null>(null);
   const s = useSave(["zones-all", "zones"]);
-  const toggle = useMutation({ mutationFn: (z: Zone) => api.put(`/zones/${z.id}`, { name: z.name, base_duration_min: z.base_duration_min, base_price_usd: z.base_price_usd, active: !z.active }),
-    onSuccess: s.ok, onError: s.fail });
+  const toggle = useMutation({
+    mutationFn: (z: Zone) => api.put(`/zones/${z.id}`, { name: z.name, base_duration_min: z.base_duration_min, base_price_usd: z.base_price_usd, active: !z.active }),
+    onSuccess: s.ok, onError: s.fail
+  });
   return (
     <Section title="Zonas" icon={<Settings {...ic} />} action={<Button onClick={() => setEdit("new")}><Plus size={18} strokeWidth={1.5} />Nueva zona</Button>}>
       <ul className="divide-y divide-beige/60">{zs.data?.map((z) => (
@@ -100,13 +106,22 @@ function Zones() {
     </Section>);
 }
 
-function ComboModal({ zones, onClose }: { zones: Zone[]; onClose: () => void }) {
-  const [name, setName] = useState(""), [ids, setIds] = useState<number[]>([]), [dur, setDur] = useState(""), [price, setPrice] = useState("");
+function ComboModal({ combo, zones, onClose }: { combo?: Combo; zones: Zone[]; onClose: () => void }) {
+  const [name, setName] = useState(combo?.name ?? "");
+  const [ids, setIds] = useState<number[]>(combo?.zone_ids ?? []);
+  const [dur, setDur] = useState(combo?.total_duration_min ? String(combo.total_duration_min) : "");
+  const [price, setPrice] = useState(combo?.total_price_usd ? String(combo.total_price_usd) : "");
+  const [active, setActive] = useState(combo?.active ?? true);
   const s = useSave(["combos-all", "combos"]);
-  const save = useMutation({ mutationFn: () => api.post("/combos", { name, zone_ids: ids, total_duration_min: dur ? Number(dur) : null, total_price_usd: price ? Number(price) : null }),
-    onSuccess: () => { s.ok(); onClose(); }, onError: s.fail });
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name, zone_ids: ids, total_duration_min: dur ? Number(dur) : null, total_price_usd: price ? Number(price) : null, active };
+      return combo ? api.put(`/combos/${combo.id}`, body) : api.post("/combos", body);
+    },
+    onSuccess: () => { s.ok(); onClose(); }, onError: s.fail
+  });
   return (
-    <Modal title="Nuevo combo" onClose={onClose} footer={<><Button variant="text" onClick={onClose}>Cancelar</Button>
+    <Modal title={combo ? "Editar combo" : "Nuevo combo"} onClose={onClose} footer={<><Button variant="text" onClick={onClose}>Cancelar</Button>
       <Button variant="primary" disabled={!name.trim() || ids.length < 2 || save.isPending} onClick={() => save.mutate()}>Guardar</Button></>}>
       <div className="space-y-3">
         <label className="block"><span className="mb-1 block text-xs">Nombre</span><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -117,6 +132,9 @@ function ComboModal({ zones, onClose }: { zones: Zone[]; onClose: () => void }) 
           <label className="block"><span className="mb-1 block text-xs">Duración (opcional)</span><input type="number" min={1} className={inputCls} placeholder="Suma de zonas" value={dur} onChange={(e) => setDur(e.target.value)} /></label>
           <label className="block"><span className="mb-1 block text-xs">Precio USD (opcional)</span><input type="number" min={0} step="0.01" className={inputCls} placeholder="Suma de zonas" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
         </div>
+        <div><span className="mb-1 block text-xs">Estado</span>
+          <select className={inputCls} value={String(active)} onChange={(e) => setActive(e.target.value === "true")}>
+            <option value="true">Activo</option><option value="false">Inactivo</option></select></div>
       </div>
     </Modal>);
 }
@@ -124,20 +142,23 @@ function ComboModal({ zones, onClose }: { zones: Zone[]; onClose: () => void }) 
 function Combos() {
   const zs = useQuery({ queryKey: ["zones-all"], queryFn: async () => (await api.get<Zone[]>("/zones", { params: { include_inactive: true } })).data });
   const cs = useQuery({ queryKey: ["combos-all"], queryFn: async () => (await api.get<Combo[]>("/combos", { params: { include_inactive: true } })).data });
-  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<Combo | "new" | null>(null);
   const s = useSave(["combos-all", "combos"]);
-  const toggle = useMutation({ mutationFn: (c: Combo) => api.put(`/combos/${c.id}`, { name: c.name, zone_ids: c.zone_ids, total_duration_min: c.total_duration_min, total_price_usd: c.total_price_usd, active: !c.active }),
-    onSuccess: s.ok, onError: s.fail });
+  const toggle = useMutation({
+    mutationFn: (c: Combo) => api.put(`/combos/${c.id}`, { name: c.name, zone_ids: c.zone_ids, total_duration_min: c.total_duration_min, total_price_usd: c.total_price_usd, active: !c.active }),
+    onSuccess: s.ok, onError: s.fail
+  });
   const nm = (id: number) => zs.data?.find((z) => z.id === id)?.name ?? `#${id}`;
   return (
-    <Section title="Combos" icon={<Settings {...ic} />} action={<Button onClick={() => setOpen(true)}><Plus size={18} strokeWidth={1.5} />Nuevo combo</Button>}>
+    <Section title="Combos" icon={<Settings {...ic} />} action={<Button onClick={() => setEdit("new")}><Plus size={18} strokeWidth={1.5} />Nuevo combo</Button>}>
       <ul className="divide-y divide-beige/60">{cs.data?.map((c) => (
         <li key={c.id} className="flex items-center gap-3 py-2">
           <span className="flex-1"><span className="font-medium text-olive">{c.name}</span> <span className="text-xs">{c.zone_ids.map(nm).join(" + ")} · {c.total_duration_min} min · {usd(c.total_price_usd)}</span></span>
           <Pill active={!!c.active} />
+          <button className="p-2 text-olive" aria-label="Editar" onClick={() => setEdit(c)}><Pencil {...ic} /></button>
           <button className="p-2 text-olive" aria-label={c.active ? "Inactivar" : "Activar"} onClick={() => toggle.mutate(c)}><Power {...ic} /></button></li>))}</ul>
       {cs.data?.length === 0 && <p className="text-xs">Aún no hay combos.</p>}
-      {open && <ComboModal zones={zs.data ?? []} onClose={() => setOpen(false)} />}
+      {edit && <ComboModal combo={edit === "new" ? undefined : edit} zones={zs.data ?? []} onClose={() => setEdit(null)} />}
     </Section>);
 }
 

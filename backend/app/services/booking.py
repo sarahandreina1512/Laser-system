@@ -12,9 +12,11 @@ from app.services import availability as av
 from app.services.bcv import rate_for
 
 ACTIVE = (Status.programada, Status.confirmada)
+LOADED = ACTIVE + (Status.atendida,)  # ocupan recursos y cuentan para el reparto del día
 ALLOWED = {
     Status.programada: {Status.confirmada, Status.cancelada, Status.reagendada},
-    Status.confirmada: {Status.atendida, Status.no_asistio, Status.cancelada},
+    Status.confirmada: {Status.atendida, Status.no_asistio, Status.cancelada, Status.reagendada},
+    Status.atendida: {Status.reagendada},
     Status.no_asistio: {Status.reagendada},
 }
 
@@ -42,7 +44,7 @@ async def availability(session: AsyncSession, day: date, duration: int, worker_i
            for w in await session.scalars(select(m.Worker))]
     d0, d1 = datetime.combine(day, time.min), datetime.combine(day, time.max)
     stmt = select(m.Appointment).where(m.Appointment.start_at < d1, m.Appointment.end_at > d0,
-                                       m.Appointment.status.in_(ACTIVE))
+                                       m.Appointment.status.in_(LOADED))
     if exclude_id:  # reasignación: la propia cita no cuenta como ocupación
         stmt = stmt.where(m.Appointment.id != exclude_id)
     rows = await session.scalars(stmt)
@@ -127,21 +129,24 @@ async def change_status(session, audit, user, appt, to: Status, reason=None):
         fail("bad_transition", f"No se puede pasar de {appt.status.value} a {to.value}.", None, 409)
     before, frm = snapshot(appt), appt.status
     appt.status = to
+    if to not in ACTIVE:
+        appt.flow_stage = None  # sale del tablero de atención
     await session.flush()
     await _log_status(session, appt, frm, to, user, reason)
     audit.record("appointments", appt.id, "status", before, snapshot(appt))
 
 
 async def no_show_and_link(session, audit, user, appt, body) -> m.Appointment:
-    """Original se conserva (No asistió -> Reagendada); nace una nueva Programada enlazada (RN-04)."""
     if appt.status == Status.programada:
         await change_status(session, audit, user, appt, Status.confirmada, "implícita")
     await change_status(session, audit, user, appt, Status.no_asistio, body.reason)
     child = await create_appointment(
         session, audit, user, client_id=appt.client_id, start_at=body.new_start_at, duration=appt.duration_min,
         price_usd=appt.price_usd, zones=list(appt.zones), combo_id=appt.combo_id, worker_id=body.worker_id,
-        cubicle_id=body.cubicle_id, phase=body.phase, session_number=body.session_number,
-        original_id=appt.id)  # si falla, la transacción entera se revierte
+        cubicle_id=body.cubicle_id,
+        phase=body.phase or appt.phase,
+        session_number=body.session_number or ((appt.session_number or 0) + 1),
+        original_id=appt.id)
     await change_status(session, audit, user, appt, Status.reagendada, f"→ cita {child.id}")
     return child
 
@@ -168,7 +173,7 @@ async def serialize(session, appts: list[m.Appointment]) -> list[dict]:
             "worker_id": a.worker_id, "cubicle_id": a.cubicle_id, "start_at": a.start_at, "end_at": a.end_at,
             "duration_min": a.duration_min, "status": a.status.value, "zones": [z.name for z in a.zones],
             "combo_id": a.combo_id, "price_usd": a.price_usd, "bcv_rate": a.bcv_rate, "price_bs": a.price_bs,
-            "phase": a.phase, "session_number": a.session_number, "observations": a.observations,
+            "phase": a.phase, "session_number": a.session_number, "flow_stage": a.flow_stage, "observations": a.observations,
             "original_appointment_id": a.original_appointment_id,
             "rescheduled_to": {"id": ch.id, "start_at": ch.start_at} if ch else None})  # ↳ Reagendada → fecha
     return out

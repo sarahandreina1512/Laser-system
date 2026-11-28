@@ -101,8 +101,13 @@ async def options(s: AsyncSession = Depends(get_session)):
     """Recursos para filtros y 'Asignar manualmente' (el trabajador no ve los módulos de gestión)."""
     cubs = await s.scalars(select(m.Cubicle).where(m.Cubicle.active).order_by(m.Cubicle.order))
     wks = await s.scalars(select(m.Worker).where(m.Worker.active).order_by(m.Worker.order))
+    allc = list(await s.scalars(select(m.Cubicle).order_by(m.Cubicle.order, m.Cubicle.id)))
+    o, cl = await business_hours(s)
     return {"cubicles": [{"id": c.id, "name": c.name_or_number} for c in cubs],
-            "workers": [{"id": w.id, "name": w.name} for w in wks]}
+            "workers": [{"id": w.id, "name": w.name} for w in wks], "cubicles_total": len(allc),
+            "cubicle_info": [{"id": c.id, "name": c.name_or_number, "active": c.active, "capacity": c.capacity,
+                              "order": c.order} for c in allc],
+            "business_hours": {"open": o.strftime("%H:%M"), "close": cl.strftime("%H:%M")}}
 
 
 @router.get("/settings", dependencies=[Depends(require_admin)])

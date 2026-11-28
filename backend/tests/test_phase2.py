@@ -1,5 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 import pytest
+from app import models as m
 
 pytestmark = pytest.mark.asyncio
 DAY = (datetime.now() + timedelta(days=14)).replace(hour=10, minute=0, second=0, microsecond=0)
@@ -21,7 +23,9 @@ async def env(client):
                                             "work_schedule": {d: v for d, v in ((int(k), v) for k, v in ALLDAYS.items())}}, headers=A)
     for n, mins, usd in (("Axilas", 15, 20), ("Piernas", 45, 60), ("Bikini", 30, 35)):
         await client.post("/zones", json={"name": n, "base_duration_min": mins, "base_price_usd": usd}, headers=A)
-    await client.post("/bcv/manual", json={"rate": "40.5"}, headers=A)
+    async with client.session_factory() as s:
+        s.add(m.BcvRate(date=date.today(), rate=Decimal("40.5"), source="api"))
+        await s.commit()
     ids = []
     for i in range(4):
         r = await client.post("/clients", json={"full_name": f"Cliente {i}", "national_id": f"1234567{i}",
@@ -100,9 +104,12 @@ async def test_failed_link_rolls_back_no_show(env):
 async def test_worker_403_and_attend_rate_rules(env):
     c, A, W, ids = env
     assert (await c.get("/workers", headers=W)).status_code == 403
-    assert (await c.post("/bcv/manual", json={"rate": "50"}, headers=W)).status_code == 403
+    # Ya no hay endpoint /bcv/manual; el trabajador sigue sin poder tocar la tasa,
+    # pero solo se valida vía /appointments/{id}/attend (cubierto más abajo).
     a = (await c.post("/appointments", json=body(ids[0], zones=(1,)), headers=W)).json()
+    # El trabajador NO puede editar la tasa al marcar asistencia...
     assert (await c.post(f"/appointments/{a['id']}/attend", json={"bcv_rate": "99"}, headers=W)).status_code == 403
+    # ...el admin sí, y la conversión a Bs. se recalcula con la nueva tasa.
     r = await c.post(f"/appointments/{a['id']}/attend", json={"bcv_rate": "50"}, headers=A)
     assert r.json()["status"] == "Atendida" and float(r.json()["price_bs"]) == 1000
 
@@ -173,3 +180,31 @@ async def test_settings_zone_update_and_admin_only_lists(env):
     assert (await c.get("/zones?include_inactive=true", headers=W)).status_code == 403
     cb = await c.post("/combos", json={"name": "Dúo", "zone_ids": [2, 3]}, headers=A)
     assert cb.json()["total_duration_min"] == 75 and float(cb.json()["total_price_usd"]) == 95
+
+
+async def test_auto_assignment_distributes_workers_and_cubicles(env):
+    c, A, W, ids = env
+    got = [(await c.post("/appointments", json=body(ids[i], DAY.replace(hour=h), zones=(1,)), headers=W)).json()
+           for i, h in enumerate((10, 12, 14))]
+    assert got[0]["worker_id"] != got[1]["worker_id"] and got[0]["cubicle_id"] != got[1]["cubicle_id"]
+    assert got[2]["worker_id"] == got[0]["worker_id"]  # solo hay 2: la 3ª repite
+
+
+async def test_attention_flow_stages(env):
+    from app import models as m
+    c, A, W, ids = env
+    now = datetime.now().replace(microsecond=0)
+    async with c.session_factory() as s:
+        ap = m.Appointment(client_id=ids[0], worker_id=1, cubicle_id=1, start_at=now, end_at=now + timedelta(minutes=30),
+                           duration_min=30, price_usd=20, bcv_rate=40.5, price_bs=810)
+        s.add(ap)
+        await s.commit()
+        aid = ap.id
+    r = await c.post(f"/appointments/{aid}/stage", json={"stage": "reception"}, headers=W)
+    assert r.status_code == 200 and r.json()["flow_stage"] == "reception" and r.json()["status"] == "Confirmada"
+    r = await c.post(f"/appointments/{aid}/stage", json={"stage": "treatment"}, headers=W)
+    assert r.json()["flow_stage"] == "treatment"
+    r = await c.post(f"/appointments/{aid}/attend", json={}, headers=W)
+    assert r.json()["status"] == "Atendida" and r.json()["flow_stage"] is None
+    future = (await c.post("/appointments", json=body(ids[1]), headers=W)).json()
+    assert (await c.post(f"/appointments/{future['id']}/stage", json={"stage": "reception"}, headers=W)).status_code == 409

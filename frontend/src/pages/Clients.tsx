@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Pencil, Phone, Plus, Search, Users } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, type Appt, type Client } from "../api";
 import ClientModal from "../components/ClientModal";
 import { bs, usd } from "../data";
@@ -12,8 +12,7 @@ export function ClientsPage() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const [modal, setModal] = useState(false);
-  const nav = useNavigate();
-  const res = useQuery({ queryKey: ["clients", q], queryFn: async () => (await api.get<Client[]>("/clients", { params: { q } })).data });
+  const res = useQuery({ queryKey: ["clients", q], queryFn: async () => (await api.get<Client[]>("/clients", { params: { q, limit: 200 } })).data });
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="mb-4 flex items-center gap-2"><Users size={24} strokeWidth={1.5} />Clientes</h1>
@@ -22,6 +21,7 @@ export function ClientsPage() {
           <input className={`${inputCls} pl-9`} placeholder="Buscar por cédula o nombre" value={q} onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {})} /></div>
         <Button variant="primary" onClick={() => setModal(true)}><Plus size={18} strokeWidth={1.5} />Nuevo cliente</Button>
       </div>
+      <p className="mb-2 text-xs">{res.data?.length ?? 0} cliente(s)</p>
       {res.data?.length === 0 && <EmptyState icon={<Users />} text="No hay clientes que coincidan." />}
       <div className="space-y-2">
         {res.data?.map((c) => (
@@ -33,7 +33,7 @@ export function ClientsPage() {
             </Card>
           </Link>))}
       </div>
-      {modal && <ClientModal onClose={() => setModal(false)} onDone={(c) => nav(`/clientes/${c.id}`)} />}
+      {modal && <ClientModal repeatable onClose={() => setModal(false)} onDone={(_, another) => { if (!another) setModal(false); }} />}
     </div>
   );
 }

@@ -1,6 +1,8 @@
-# Postgres local por defecto. Para Supabase: define DATABASE_URL (postgresql+asyncpg://...) y quita el servicio db.
+# Base de datos: Supabase por defecto (DATABASE_URL obligatorio).
+# Postgres local opcional: `docker compose --profile local-db up` con DATABASE_URL apuntando al servicio db (Compose ≥ 2.20).
 services:
   db:
+    profiles: ["local-db"]
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: aura
@@ -15,13 +17,18 @@ services:
   backend:
     build: ./backend
     depends_on:
-      db: { condition: service_healthy }
+      db: { condition: service_healthy, required: false }
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://aura:${POSTGRES_PASSWORD:-aura}@db:5432/aura}
+      TZ: America/Caracas          # "hoy" = día de Caracas (un servidor UTC cambiaría de día a las 20:00)
+      DATABASE_URL: ${DATABASE_URL:?define DATABASE_URL (cadena de Supabase, ver .env.example)}
+      DIRECT_URL: ${DIRECT_URL:-}
       JWT_SECRET: ${JWT_SECRET:?define JWT_SECRET (32+ caracteres)}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_KEY: ${SUPABASE_KEY:-}
       BCV_API_URL: ${BCV_API_URL:-}
+      BCV_JSON_PATH: ${BCV_JSON_PATH:-}
+      BCV_SYNC_TIMES: ${BCV_SYNC_TIMES:-08:00,17:30}
+      BCV_TIMEZONE: ${BCV_TIMEZONE:-America/Caracas}
       ADMIN_USER: ${ADMIN_USER:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
 

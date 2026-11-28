@@ -152,3 +152,57 @@ async def reassign(aid: int, body: schemas.ReassignIn, s: AsyncSession = Depends
     await s.flush()
     a.record("appointments", appt.id, "reassign", before, {"worker_id": appt.worker_id, "cubicle_id": appt.cubicle_id})
     return (await bk.serialize(s, [appt]))[0]
+
+
+@router.post("/{aid}/stage")
+async def set_stage(aid: int, body: schemas.StageIn, s: AsyncSession = Depends(get_session),
+                    a: AuditService = Depends(audit), user: User = Depends(require_staff)):
+    """Mueve la cita por el tablero de atención (Por llegar → Recepción → Tratamiento).
+    Es un atributo auxiliar: el diagrama de estados de la cita no cambia."""
+    appt = await _get(s, aid)
+    if appt.status not in bk.ACTIVE:
+        bk.fail("bad_state", "Solo las citas Programadas o Confirmadas avanzan en el flujo.")
+    if appt.start_at.date() != date.today():
+        bk.fail("not_today", "El flujo de atención solo aplica a las citas de hoy.")
+    if body.stage and appt.status == Status.programada:  # llegar implica confirmar
+        await bk.change_status(s, a, user, appt, Status.confirmada, "llegada")
+    before = {"flow_stage": appt.flow_stage}
+    appt.flow_stage = body.stage
+    await s.flush()
+    a.record("appointments", appt.id, "stage", before, {"flow_stage": appt.flow_stage})
+    return (await bk.serialize(s, [appt]))[0]
+
+@router.post("/{aid}/status")
+async def set_status(aid: int, body: schemas.StatusIn, s: AsyncSession = Depends(get_session),
+                     a: AuditService = Depends(audit), user: User = Depends(require_staff)):
+    """Cambia el estado de una cita a cualquiera de las transiciones permitidas (RN-06)."""
+    appt = await _get(s, aid)
+    await bk.change_status(s, a, user, appt, body.status)
+    return (await bk.serialize(s, [appt]))[0]
+
+@router.post("/{aid}/reschedule", status_code=201)
+async def reschedule(aid: int, body: schemas.RescheduleIn, s: AsyncSession = Depends(get_session),
+                     a: AuditService = Depends(audit), user: User = Depends(require_staff)):
+    """Crea una cita enlazada con los mismos datos del cliente y marca la original como Reagendada.
+    Se usa tanto para 'Finalizar tratamiento' (sugerido +21 días) como para reagendar tras un no-show."""
+    appt = await _get(s, aid)
+    if appt.status not in bk.ACTIVE:
+        bk.fail("bad_state", "Solo se reagendan citas Programadas o Confirmadas.")
+    child = await bk.create_appointment(
+        s, a, user, client_id=appt.client_id, start_at=body.new_start_at,
+        duration=appt.duration_min, price_usd=appt.price_usd, zones=list(appt.zones),
+        combo_id=appt.combo_id, worker_id=body.worker_id, cubicle_id=body.cubicle_id,
+        phase=appt.phase, session_number=(appt.session_number or 1) + 1,
+        original_id=appt.id)
+    await bk.change_status(s, a, user, appt, Status.reagendada, f"→ cita {child.id}")
+    return {"original": (await bk.serialize(s, [appt]))[0], "new": (await bk.serialize(s, [child]))[0]}
+
+@router.post("/{aid}/mark-no-show")
+async def mark_no_show(aid: int, s: AsyncSession = Depends(get_session), a: AuditService = Depends(audit),
+                       user: User = Depends(require_staff)):
+    """Marca la cita como No asistió sin crear una hija (el usuario decidió no reagendar ahora)."""
+    appt = await _get(s, aid)
+    if appt.status == Status.programada:
+        await bk.change_status(s, a, user, appt, Status.confirmada, "implícita")
+    await bk.change_status(s, a, user, appt, Status.no_asistio)
+    return (await bk.serialize(s, [appt]))[0]

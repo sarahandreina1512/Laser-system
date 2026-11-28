@@ -1,5 +1,7 @@
 from datetime import datetime, time
+from typing import Literal
 from decimal import Decimal
+from app.models import Status
 from pydantic import BaseModel, Field, field_validator
 
 PHASES = ("inicial", "mantenimiento_1", "mantenimiento_2", "mantenimiento_3")
@@ -92,10 +94,6 @@ class NoShowIn(BaseModel):
         return v
 
 
-class ManualRateIn(BaseModel):
-    rate: Decimal = Field(gt=0, lt=1_000_000)
-
-
 class ReassignIn(BaseModel):
     worker_id: int | None = None
     cubicle_id: int | None = None
@@ -111,4 +109,31 @@ class SettingsIn(BaseModel):
     def _hours(cls, v, info):
         if time.fromisoformat(info.data["open"]) >= time.fromisoformat(v):
             raise ValueError("El cierre debe ser posterior a la apertura")
+        return v
+
+
+class StageIn(BaseModel):
+    stage: Literal["reception", "treatment"] | None  # None = vuelve a "Por llegar"
+
+class StatusIn(BaseModel):
+    status: Status
+
+class RescheduleIn(BaseModel):
+    new_start_at: datetime
+    worker_id: int | None = None
+    cubicle_id: int | None = None
+
+class NoShowIn(BaseModel):
+    phase: str | None = None
+    session_number: int | None = Field(None, ge=1)
+    new_start_at: datetime
+    worker_id: int | None = None
+    cubicle_id: int | None = None
+    reason: str | None = None
+
+    @field_validator("phase")
+    @classmethod
+    def _phase(cls, v):
+        if v is not None and v not in PHASES:
+            raise ValueError(f"fase debe ser una de {PHASES}")
         return v

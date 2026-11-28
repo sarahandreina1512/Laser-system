@@ -1,8 +1,7 @@
 import asyncio
 from alembic import context
-from sqlalchemy.ext.asyncio import create_async_engine
 from app.config import settings
-from app.db import Base
+from app.db import Base, build_engine
 import app.models  # noqa: registra tablas
 
 target_metadata = Base.metadata
@@ -15,7 +14,7 @@ def _run(conn):
 
 
 async def main():
-    engine = create_async_engine(settings.DATABASE_URL)
+    engine = build_engine(settings.DIRECT_URL or settings.DATABASE_URL)  # DDL por conexión directa/session pooler
     async with engine.connect() as c:
         await c.run_sync(_run)
     await engine.dispose()

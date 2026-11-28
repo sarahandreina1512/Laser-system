@@ -13,8 +13,10 @@ const STEPS = ["Cliente", "Fecha y hora", "Zonas", "Confirmar"];
 const STEP_OF: Record<string, number> = { client: 0, datetime: 1, zones: 2, confirm: 3 };
 const PROBE_MIN = 30; // el calendario muestra disponibilidad para 30 min; el paso 3 revalida con la duración real
 
-type S = { client: Client | null; date: string | null; slot: string | null; mode: "zones" | "combo"; zoneIds: number[];
-  comboId: number | null; manual: boolean; workerId: number | null; cubicleId: number | null };
+type S = {
+  client: Client | null; date: string | null; slot: string | null; mode: "zones" | "combo"; zoneIds: number[];
+  comboId: number | null; manual: boolean; workerId: number | null; cubicleId: number | null
+};
 const EMPTY: S = { client: null, date: null, slot: null, mode: "zones", zoneIds: [], comboId: null, manual: false, workerId: null, cubicleId: null };
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -96,7 +98,7 @@ export default function Wizard() {
         {step < 3
           ? <Button variant="primary" disabled={!canNext} onClick={() => go(step + 1)}>Continuar <ChevronRight size={18} strokeWidth={1.5} /></Button>
           : <Button variant="accent" disabled={confirm.isPending || (s.manual && (!s.workerId || !s.cubicleId))} onClick={() => confirm.mutate()}>
-              <CheckCircle2 size={18} strokeWidth={1.5} />{confirm.isPending ? "Guardando…" : "Confirmar cita"}</Button>}
+            <CheckCircle2 size={18} strokeWidth={1.5} />{confirm.isPending ? "Guardando…" : "Confirmar cita"}</Button>}
       </div>
     </div>
   );
@@ -134,10 +136,13 @@ function StepDate({ s, patch }: P) {
   const [month, setMonth] = useState(s.date ? parseISO(s.date) : new Date());
   const key = format(month, "yyyy-MM");
   const days = useQuery({ queryKey: ["month", key], queryFn: async () => new Set((await api.get<{ available_dates: string[] }>("/appointments/availability/month", { params: { month: key, duration: PROBE_MIN } })).data.available_dates) });
-  const slots = useQuery({ queryKey: ["slots", s.date], enabled: !!s.date,
-    queryFn: async () => (await api.get<{ slots: { start_at: string }[]; nearby_dates: string[] }>("/appointments/availability", { params: { date: s.date, duration: PROBE_MIN } })).data });
+  const slots = useQuery({
+    queryKey: ["slots", s.date], enabled: !!s.date,
+    queryFn: async () => (await api.get<{ slots: { start_at: string }[]; nearby_dates: string[] }>("/appointments/availability", { params: { date: s.date, duration: PROBE_MIN } })).data
+  });
   const cells = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) });
   const lead = (getDay(cells[0]) + 6) % 7; // semana inicia en lunes
+  const today = format(new Date(), "yyyy-MM-dd");
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
@@ -151,9 +156,24 @@ function StepDate({ s, patch }: P) {
           {["L", "M", "X", "J", "V", "S", "D"].map((d) => <span key={d} className="py-1 text-olive/60">{d}</span>)}
           {Array.from({ length: lead }).map((_, i) => <span key={`b${i}`} />)}
           {cells.map((d) => {
-            const iso = format(d, "yyyy-MM-dd"), ok = days.data?.has(iso), sel = s.date === iso;
-            return <button key={iso} disabled={!ok} onClick={() => patch({ date: iso, slot: null })}
-              className={`rounded-ctl py-2 ${sel ? "bg-olive text-bone" : ok ? "bg-olive/10 text-olive hover:bg-olive/20" : "bg-gray-500/5 text-gray-400"} ${isSameDay(d, new Date()) ? "ring-1 ring-beige" : ""}`}>{d.getDate()}</button>;
+            const iso = format(d, "yyyy-MM-dd");
+            const past = iso < today;
+            const hasSlots = days.data?.has(iso);
+            const sel = s.date === iso;
+            return (
+              <button
+                key={iso}
+                disabled={past}
+                onClick={() => patch({ date: iso, slot: null })}
+                className={`rounded-ctl py-2 ${sel ? "bg-olive text-bone"
+                  : past ? "bg-gray-500/5 text-gray-300 cursor-not-allowed"
+                    : hasSlots ? "bg-olive/10 text-olive hover:bg-olive/20"
+                      : "bg-bone text-olive/60 hover:bg-beige/20"
+                  } ${isSameDay(d, new Date()) ? "ring-1 ring-beige" : ""}`}
+              >
+                {d.getDate()}
+              </button>
+            );
           })}
         </div>
       </div>

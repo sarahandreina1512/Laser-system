@@ -40,7 +40,8 @@ export type Zone = { id: number; name: string; base_duration_min: number; base_p
 export type Combo = { id: number; name: string; zone_ids: number[]; total_duration_min: number; total_price_usd: number; active?: boolean };
 export type Options = {
   cubicles: { id: number; name: string }[]; workers: { id: number; name: string }[];
-  cubicles_total: number; business_hours: { open: string; close: string }
+  cubicles_total: number; business_hours: { open: string; close: string };
+  cubicle_info: { id: number; name: string; active: boolean; capacity: number; order: number }[]
 };
 
 export type Status = "Programada" | "Confirmada" | "Atendida" | "No asistió" | "Cancelada" | "Reagendada";

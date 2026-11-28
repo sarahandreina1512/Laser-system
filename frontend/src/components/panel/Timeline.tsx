@@ -4,10 +4,10 @@ import type { Appt } from "../../api";
 
 const HOUR = 56; // px por hora
 const PALETTE = [
-    "bg-sky-100 border-sky-500 text-sky-900", "bg-emerald-100 border-emerald-500 text-emerald-900",
-    "bg-violet-100 border-violet-500 text-violet-900", "bg-amber-100 border-amber-500 text-amber-900",
-    "bg-rose-100 border-rose-500 text-rose-900", "bg-teal-100 border-teal-500 text-teal-900",
+    "bg-olive/20 border-olive text-olive", "bg-beige/50 border-beige text-ink", "bg-olive/40 border-olive/70 text-ink",
+    "bg-bone border-olive/40 text-olive", "bg-beige/25 border-olive/50 text-ink", "bg-olive/10 border-beige text-olive",
 ];
+const ABSENT = "bg-terracotta/10 border-terracotta text-terracotta"; // No asistió / Reagendada
 // Color estable por zona/tipo de láser (primera zona de la cita).
 const colorFor = (zone: string) => PALETTE[[...zone].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length];
 const minutes = (iso: string) => { const d = parseISO(iso); return d.getHours() * 60 + d.getMinutes(); };
@@ -49,9 +49,10 @@ export default function Timeline({ appts, cubicles, open, close, cubicleName, wo
                                 {shown.filter((a) => a.cubicle_id === id).map((a) => {
                                     const top = ((minutes(a.start_at) - startH * 60) / 60) * HOUR, h = (a.duration_min / 60) * HOUR;
                                     const faded = a.status !== "Programada" && a.status !== "Confirmada";
+                                    const absent = a.status === "No asistió" || a.status === "Reagendada";
                                     return (
                                         <div key={a.id} style={{ top, height: Math.max(22, h - 2) }} title={`${a.client_name} · ${a.zones.join(", ")} · ${workerName(a.worker_id)} · ${a.status}`}
-                                            className={`absolute inset-x-1 overflow-hidden rounded-ctl border-l-4 px-1.5 py-0.5 text-[11px] leading-tight ${colorFor(a.zones[0] ?? "Combo")} ${faded ? "opacity-60" : ""}`}>
+                                            className={`absolute inset-x-1 overflow-hidden rounded-ctl border-l-4 px-1.5 py-0.5 text-[11px] leading-tight ${absent ? ABSENT : colorFor(a.zones[0] ?? "Combo")} ${faded ? "opacity-70" : ""}`}>
                                             <p className="truncate font-semibold">{format(parseISO(a.start_at), "HH:mm")} {a.client_name}</p>
                                             {h >= 40 && <p className="truncate">{workerName(a.worker_id)}</p>}
                                             {h >= 56 && <p className="truncate">{a.zones.join(", ")} · {a.status}</p>}
@@ -60,7 +61,7 @@ export default function Timeline({ appts, cubicles, open, close, cubicleName, wo
                             </div>))}
                         {nowTop !== null && (
                             <div className="pointer-events-none absolute right-0 z-10 flex items-center" style={{ top: nowTop, left: 56 }} aria-label="Hora actual">
-                                <span className="-ml-1 h-2 w-2 rounded-full bg-rose-500" /><span className="h-px flex-1 bg-rose-500" />
+                                <span className="-ml-1 h-2 w-2 rounded-full bg-terracotta" /><span className="h-px flex-1 bg-terracotta" />
                             </div>)}
                     </div>
                 </div>
